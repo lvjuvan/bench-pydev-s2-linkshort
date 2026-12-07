@@ -4,3 +4,8 @@ __pycache__/
 .venv-agent/
 .pytest_cache/
 *.db
+
+# pooch / benchmark
+.venv-agent/
+composer-audit.txt
+python-audit.txt
