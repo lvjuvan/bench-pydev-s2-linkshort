@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urlsplit
 
-SLUG_RE = re.compile(r"[A-Za-z0-9_-]{3,32}")
+SLUG_RE = re.compile(r"^[A-Za-z0-9_-]{3,32}$")
 ALPHABET = string.ascii_lowercase + string.digits
 RESERVED = {"api", "static", "admin", "health"}
 
@@ -69,12 +69,15 @@ class LinkRepo:
 
     def create(self, url: str, slug: str | None, now: datetime) -> Link:
         url = validate_url(url)
-        if slug is None or slug == "":
+        if slug is None:
             slug = self._random_slug()
         else:
             slug = validate_slug(slug)
         created = now.isoformat(timespec="seconds")
         try:
+            # Ensure slug is unique case‑insensitively
+            if self.conn.execute("SELECT 1 FROM links WHERE slug = ? COLLATE NOCASE", (slug,)).fetchone() is not None:
+                raise Conflict(f"slug '{slug}' is taken")
             self.conn.execute("INSERT INTO links (slug, url, created_at) VALUES (?, ?, ?)",
                               (slug, url, created))
         except sqlite3.IntegrityError:
@@ -84,12 +87,14 @@ class LinkRepo:
     def _random_slug(self) -> str:
         for _ in range(20):
             slug = "".join(secrets.choice(ALPHABET) for _ in range(7))
-            if self.conn.execute("SELECT 1 FROM links WHERE slug = ?", (slug,)).fetchone() is None:
+            # Ensure random slug does not clash case‑insensitively
+            if self.conn.execute("SELECT 1 FROM links WHERE slug = ? COLLATE NOCASE", (slug,)).fetchone() is None:
                 return slug
         raise LinkError("could not generate a free slug")
 
     def get(self, slug: str) -> Link:
-        row = self.conn.execute("SELECT * FROM links WHERE slug = ?", (slug,)).fetchone()
+        # Case‑insensitive lookup, preserving stored case
+        row = self.conn.execute("SELECT * FROM links WHERE slug = ? COLLATE NOCASE", (slug,)).fetchone()
         if row is None:
             raise NotFound(f"no link '{slug}'")
         return _row(row)
@@ -99,7 +104,8 @@ class LinkRepo:
         return [_row(r) for r in rows]
 
     def delete(self, slug: str) -> None:
-        cur = self.conn.execute("DELETE FROM links WHERE slug = ?", (slug,))
+        # Case‑insensitive delete, preserving stored case
+        cur = self.conn.execute("DELETE FROM links WHERE slug = ? COLLATE NOCASE", (slug,))
         if cur.rowcount == 0:
             raise NotFound(f"no link '{slug}'")
 

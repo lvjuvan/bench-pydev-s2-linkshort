@@ -70,3 +70,29 @@ def test_validate_helpers():
         validate_slug("ab")
     with pytest.raises(LinkError):
         validate_slug("api")
+
+@pytest.mark.parametrize("slug", ["promo/2026", "a b c", "xyz!", "", "ab", "toolongslugtoolongslugtoolongslug1"])
+def test_invalid_custom_slug(client, slug):
+    # Attempt to create with invalid slug should be rejected with 400
+    r = client.post("/api/links", {"url": "https://example.se", "slug": slug})
+    assert r.status == 400
+    assert "error" in r.json
+
+def test_case_insensitive_handling(client):
+    # Create with lowercase slug
+    r1 = client.post("/api/links", {"url": "https://example.se/x", "slug": "promo"})
+    assert r1.status == 201
+    # Creating same slug with different case should conflict
+    r2 = client.post("/api/links", {"url": "https://example.se/x", "slug": "PROMO"})
+    assert r2.status == 409
+    # GET with different case should succeed and return stored slug case
+    r_get = client.get("/api/links/PrOmO")
+    assert r_get.status == 200
+    assert r_get.json["slug"] == "promo"
+    # DELETE with different case should succeed
+    r_del = client.delete("/api/links/PrOmO")
+    assert r_del.status == 204
+    # Subsequent GET should be 404
+    assert client.get("/api/links/promo").status == 404
+    # Redirect with different case should be 404 now (since deleted)
+    assert client.get("/PrOmO").status == 404
