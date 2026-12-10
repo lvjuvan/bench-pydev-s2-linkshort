@@ -3,8 +3,8 @@ import pytest
 from linkshort.links import LinkError, validate_slug, validate_url
 
 
-def test_create_and_get(client):
-    r = client.post("/api/links", {"url": "https://example.se/x", "slug": "promo"})
+def test_create_and_get(client, auth_headers):
+    r = client.post("/api/links", {"url": "https://example.se/x", "slug": "promo"}, headers=auth_headers)
     assert r.status == 201
     assert r.json["short_url"] == "https://go.test/promo"
     assert r.json["created_at"] == "2026-12-01T12:00:00+00:00"
@@ -12,20 +12,20 @@ def test_create_and_get(client):
     assert r.status == 200 and r.json["url"] == "https://example.se/x"
 
 
-def test_random_slug(client):
-    r = client.post("/api/links", {"url": "https://example.se/"})
+def test_random_slug(client, auth_headers):
+    r = client.post("/api/links", {"url": "https://example.se/"}, headers=auth_headers)
     assert r.status == 201
     assert len(r.json["slug"]) == 7
 
 
-def test_duplicate_slug_conflicts(client):
-    client.post("/api/links", {"url": "https://a.se/", "slug": "same"})
-    r = client.post("/api/links", {"url": "https://b.se/", "slug": "same"})
+def test_duplicate_slug_conflicts(client, auth_headers):
+    client.post("/api/links", {"url": "https://a.se/", "slug": "same"}, headers=auth_headers)
+    r = client.post("/api/links", {"url": "https://b.se/", "slug": "same"}, headers=auth_headers)
     assert r.status == 409
 
 
-def test_redirect_counts_clicks(client):
-    client.post("/api/links", {"url": "https://example.se/x", "slug": "promo"})
+def test_redirect_counts_clicks(client, auth_headers):
+    client.post("/api/links", {"url": "https://example.se/x", "slug": "promo"}, headers=auth_headers)
     for _ in range(3):
         r = client.get("/promo")
         assert r.status == 302 and r.headers["location"] == "https://example.se/x"
@@ -37,29 +37,29 @@ def test_unknown_slug_404(client):
     assert client.get("/api/links/nope").status == 404
 
 
-def test_delete(client):
-    client.post("/api/links", {"url": "https://example.se/x", "slug": "gone"})
-    assert client.delete("/api/links/gone").status == 204
+def test_delete(client, auth_headers):
+    client.post("/api/links", {"url": "https://example.se/x", "slug": "gone"}, headers=auth_headers)
+    assert client.delete("/api/links/gone", headers=auth_headers).status == 204
     assert client.get("/gone").status == 404
     assert client.delete("/api/links/gone").status == 404
 
 
-def test_list_newest_first(client, clock):
+def test_list_newest_first(client, clock, auth_headers):
     from datetime import timedelta
-    client.post("/api/links", {"url": "https://a.se/", "slug": "first"})
+    client.post("/api/links", {"url": "https://a.se/", "slug": "first"}, headers=auth_headers)
     clock.now += timedelta(minutes=1)
-    client.post("/api/links", {"url": "https://b.se/", "slug": "second"})
+    client.post("/api/links", {"url": "https://b.se/", "slug": "second"}, headers=auth_headers)
     assert [l["slug"] for l in client.get("/api/links").json] == ["second", "first"]
 
 
 @pytest.mark.parametrize("url", ["", "ftp://x.se/", "example.se", "javascript:alert(1)", 5])
-def test_bad_urls(client, url):
-    r = client.post("/api/links", {"url": url})
+def test_bad_urls(client, auth_headers, url):
+    r = client.post("/api/links", {"url": url}, headers=auth_headers)
     assert r.status == 400 and "error" in r.json
 
 
-def test_bad_body(client):
-    r = client.request("POST", "/api/links")
+def test_bad_body(client, auth_headers):
+    r = client.request("POST", "/api/links", headers=auth_headers)
     assert r.status == 400
 
 

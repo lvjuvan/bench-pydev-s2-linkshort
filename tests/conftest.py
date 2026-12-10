@@ -26,4 +26,19 @@ def clock():
 
 @pytest.fixture
 def client(tmp_path, clock):
-    return Client(make_app(str(tmp_path / "links.db"), "https://go.test", clock))
+    app = make_app(str(tmp_path / "links.db"), "https://go.test", clock)
+    # create a test API key
+    import secrets, hashlib, datetime
+    token = secrets.token_urlsafe(32)
+    h = hashlib.sha256(token.encode()).hexdigest()
+    now = int(clock().timestamp())
+    app.conn.execute('INSERT INTO keys (name, hash, revoked, tokens, last_refill) VALUES (?,?,?,?,?)',
+                     ('testkey', h, 0, 100, now))
+    app.conn.commit()
+    app.test_token = token
+    return Client(app)
+
+@pytest.fixture
+def auth_headers(client):
+    return {"Authorization": f"Bearer {client.app.test_token}"}
+

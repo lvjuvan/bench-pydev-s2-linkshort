@@ -33,10 +33,14 @@ class Link:
     url: str
     created_at: str
     clicks: int
+    owner: str | None = None
 
     def as_dict(self, base_url: str) -> dict:
-        return {"slug": self.slug, "url": self.url, "short_url": f"{base_url.rstrip('/')}/{self.slug}",
+        d = {"slug": self.slug, "url": self.url, "short_url": f"{base_url.rstrip('/')}/{self.slug}",
                 "created_at": self.created_at, "clicks": self.clicks}
+        if self.owner is not None:
+            d["owner"] = self.owner
+        return d
 
 
 def validate_url(url: object) -> str:
@@ -60,14 +64,15 @@ def validate_slug(slug: object) -> str:
 
 
 def _row(row: sqlite3.Row) -> Link:
-    return Link(row["slug"], row["url"], row["created_at"], row["clicks"])
+    owner = row["owner"] if "owner" in row.keys() else None
+    return Link(row["slug"], row["url"], row["created_at"], row["clicks"], owner)
 
 
 class LinkRepo:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
 
-    def create(self, url: str, slug: str | None, now: datetime) -> Link:
+    def create(self, url: str, slug: str | None, now: datetime, owner: str | None = None) -> Link:
         url = validate_url(url)
         if slug is None or slug == "":
             slug = self._random_slug()
@@ -75,11 +80,16 @@ class LinkRepo:
             slug = validate_slug(slug)
         created = now.isoformat(timespec="seconds")
         try:
-            self.conn.execute("INSERT INTO links (slug, url, created_at) VALUES (?, ?, ?)",
-                              (slug, url, created))
+            cols = "slug, url, created_at"
+            vals = [slug, url, created]
+            if owner is not None:
+                cols += ", owner"
+                vals.append(owner)
+            placeholders = ", ".join(["?" for _ in vals])
+            self.conn.execute(f"INSERT INTO links ({cols}) VALUES ({placeholders})", tuple(vals))
         except sqlite3.IntegrityError:
             raise Conflict(f"slug '{slug}' is taken")
-        return Link(slug, url, created, 0)
+        return Link(slug, url, created, 0, owner)
 
     def _random_slug(self) -> str:
         for _ in range(20):
