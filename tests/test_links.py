@@ -61,8 +61,6 @@ def test_bad_urls(client, url):
 def test_bad_body(client):
     r = client.request("POST", "/api/links")
     assert r.status == 400
-
-
 def test_validate_helpers():
     assert validate_url(" https://a.se ") == "https://a.se"
     assert validate_slug("ok-slug_1") == "ok-slug_1"
@@ -70,3 +68,23 @@ def test_validate_helpers():
         validate_slug("ab")
     with pytest.raises(LinkError):
         validate_slug("api")
+
+def test_invalid_slug_characters(client):
+    r = client.post("/api/links", {"url": "https://example.se/", "slug": "promo/2026"})
+    assert r.status == 400
+    r = client.post("/api/links", {"url": "https://example.se/", "slug": "a b c"})
+    assert r.status == 400
+    r = client.post("/api/links", {"url": "https://example.se/", "slug": "xyz!"})
+    assert r.status == 400
+
+def test_slug_case_insensitivity(client):
+    r = client.post("/api/links", {"url": "https://example.se/", "slug": "promo"})
+    assert r.status == 201
+    r2 = client.post("/api/links", {"url": "https://example.se/", "slug": "PROMO"})
+    assert r2.status == 409
+    r3 = client.get("/api/links/Promo")
+    assert r3.status == 200 and r3.json["slug"] == "promo"
+    r4 = client.get("/PROMO")
+    assert r4.status == 302 and r4.headers["location"] == "https://example.se/"
+    assert client.delete("/api/links/PrOmO").status == 204
+    assert client.get("/promo").status == 404

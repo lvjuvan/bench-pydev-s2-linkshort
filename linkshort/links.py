@@ -52,7 +52,7 @@ def validate_url(url: object) -> str:
 
 
 def validate_slug(slug: object) -> str:
-    if not isinstance(slug, str) or not SLUG_RE.match(slug):
+    if not isinstance(slug, str) or not SLUG_RE.fullmatch(slug):
         raise LinkError("slug must be 3-32 letters, digits, '-' or '_'")
     if slug.lower() in RESERVED:
         raise LinkError(f"slug '{slug}' is reserved")
@@ -74,6 +74,10 @@ class LinkRepo:
         else:
             slug = validate_slug(slug)
         created = now.isoformat(timespec="seconds")
+        # Ensure case‑insensitive uniqueness
+        existing = self.conn.execute("SELECT 1 FROM links WHERE lower(slug) = lower(?)", (slug,)).fetchone()
+        if existing:
+            raise Conflict(f"slug '{slug}' is taken")
         try:
             self.conn.execute("INSERT INTO links (slug, url, created_at) VALUES (?, ?, ?)",
                               (slug, url, created))
@@ -89,7 +93,7 @@ class LinkRepo:
         raise LinkError("could not generate a free slug")
 
     def get(self, slug: str) -> Link:
-        row = self.conn.execute("SELECT * FROM links WHERE slug = ?", (slug,)).fetchone()
+        row = self.conn.execute("SELECT * FROM links WHERE lower(slug) = lower(?)", (slug,)).fetchone()
         if row is None:
             raise NotFound(f"no link '{slug}'")
         return _row(row)
@@ -99,12 +103,12 @@ class LinkRepo:
         return [_row(r) for r in rows]
 
     def delete(self, slug: str) -> None:
-        cur = self.conn.execute("DELETE FROM links WHERE slug = ?", (slug,))
+        cur = self.conn.execute("DELETE FROM links WHERE lower(slug) = lower(?)", (slug,))
         if cur.rowcount == 0:
             raise NotFound(f"no link '{slug}'")
 
     def hit(self, slug: str) -> Link:
         link = self.get(slug)
-        self.conn.execute("UPDATE links SET clicks = clicks + 1 WHERE slug = ?", (link.slug,))
+        self.conn.execute("UPDATE links SET clicks = clicks + 1 WHERE lower(slug) = lower(?)", (link.slug,))
         link.clicks += 1
         return link
